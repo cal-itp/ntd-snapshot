@@ -572,6 +572,8 @@ def rtpa_ntd_value_profile(datasets, rtpa, width=400, height=300, chart_titles=N
 
 
 # RTPA Breakdown Chart
+
+
 def rtpa_breakdown_chart(
     df,
     rtpa,
@@ -588,12 +590,56 @@ def rtpa_breakdown_chart(
     """Interactive stacked bar chart with RTPA, agency, and year selection."""
 
     d = df.loc[df[rtpa_column] == rtpa].copy()
+
     agencies = sorted(d[agency_column].dropna().unique().tolist())
     years = sorted(d[year_column].dropna().unique().tolist())
+
+    if not agencies or not years:
+        empty_chart = (
+            alt.Chart(pd.DataFrame({"message": ["No data available"]}))
+            .mark_text(
+                text="No data available",
+                font=CHART_FONT,
+                fontSize=16,
+                color=NEUTRAL_COLORS["axis_title"],
+            )
+            .properties(
+                width=width,
+                height=height,
+                title=title or "Expenditure Composition by Mode — Selected Agency",
+            )
+        )
+        return empty_chart, None, None
 
     plot_df = d.groupby(
         [year_column, agency_column, group_column], as_index=False, dropna=False
     )[component_columns].sum()
+
+    # Create agency/year availability lookup
+    availability = plot_df.groupby([year_column, agency_column], as_index=False)[
+        component_columns
+    ].sum()
+
+    availability["has_data"] = (
+        availability[component_columns].fillna(0).ne(0).any(axis=1)
+    )
+
+    # Include every agency/year combination
+    status_df = (
+        pd.MultiIndex.from_product(
+            [years, agencies], names=[year_column, agency_column]
+        )
+        .to_frame(index=False)
+        .merge(
+            availability[[year_column, agency_column, "has_data"]],
+            on=[year_column, agency_column],
+            how="left",
+        )
+    )
+
+    status_df["has_data"] = status_df["has_data"].fillna(False)
+
+    # Prepare chart data
 
     plot_df = plot_df.melt(
         id_vars=[year_column, agency_column, group_column],
@@ -602,9 +648,12 @@ def rtpa_breakdown_chart(
     )
 
     plot_df["amount"] /= 1_000_000
+
     plot_df["component"] = (
         plot_df["component"].str.replace("_", " ", regex=False).str.title()
     )
+
+    # Interactive selections
 
     agency_sel = alt.selection_point(
         name="Agency",
@@ -620,46 +669,70 @@ def rtpa_breakdown_chart(
         value=[{year_column: years[-1]}],
     )
 
-    chart = (
-        alt.Chart(plot_df)
-        .mark_bar(cornerRadius=2)
-        .encode(
-            x=alt.X(
-                f"{group_column}:N",
-                title="Mode",
-                axis=alt.Axis(labelAngle=0),
+    # Stacked bar chart
+
+    base = alt.Chart(plot_df).transform_filter(agency_sel).transform_filter(year_sel)
+
+    bars = base.mark_bar(cornerRadius=2).encode(
+        x=alt.X(
+            f"{group_column}:N",
+            title="Mode",
+            axis=alt.Axis(labelAngle=0),
+        ),
+        y=alt.Y(
+            "amount:Q",
+            stack="normalize" if normalize else "zero",
+            title="Share of Total" if normalize else "Amount ($M)",
+            axis=alt.Axis(
+                **{
+                    **ALT_AXIS_CONFIG,
+                    **ALT_GRID_CONFIG,
+                    "format": ".0%" if normalize else ",.1f",
+                }
             ),
-            y=alt.Y(
-                "amount:Q",
-                stack="normalize" if normalize else "zero",
-                title="Share of Total" if normalize else "Amount ($M)",
-                axis=alt.Axis(
-                    **{
-                        **ALT_AXIS_CONFIG,
-                        **ALT_GRID_CONFIG,
-                        "format": ".0%" if normalize else ",.1f",
-                    }
-                ),
+        ),
+        color=alt.Color(
+            "component:N",
+            title="Component",
+            scale=alt.Scale(
+                domain=plot_df["component"].unique().tolist(),
+                range=PASTEL_COLORS,
             ),
-            color=alt.Color(
-                "component:N",
-                title="Component",
-                scale=alt.Scale(
-                    domain=plot_df["component"].unique().tolist(),
-                    range=PASTEL_COLORS,
-                ),
-                legend=alt.Legend(orient="right", direction="vertical"),
-            ),
-            tooltip=[
-                alt.Tooltip(f"{year_column}:O", title="Year"),
-                alt.Tooltip(f"{agency_column}:N", title="Agency"),
-                alt.Tooltip(f"{group_column}:N", title="Mode"),
-                alt.Tooltip("component:N", title="Component"),
-                alt.Tooltip("amount:Q", title="Amount ($M)", format=",.1f"),
-            ],
-        )
+            legend=alt.Legend(orient="right", direction="vertical"),
+        ),
+        tooltip=[
+            alt.Tooltip(f"{year_column}:O", title="Year"),
+            alt.Tooltip(f"{agency_column}:N", title="Agency"),
+            alt.Tooltip(f"{group_column}:N", title="Mode"),
+            alt.Tooltip("component:N", title="Component"),
+            alt.Tooltip("amount:Q", title="Amount ($M)", format=",.1f"),
+        ],
+    )
+
+    # No data message for selected agency/year
+    no_data = (
+        alt.Chart(status_df)
         .transform_filter(agency_sel)
         .transform_filter(year_sel)
+        .transform_filter("datum.has_data == false")
+        .mark_text(
+            text="No data available",
+            font=CHART_FONT,
+            fontSize=16,
+            color=NEUTRAL_COLORS["axis_title"],
+            align="center",
+            baseline="middle",
+        )
+        .encode(
+            x=alt.value(width / 2),
+            y=alt.value(height / 2),
+        )
+    )
+
+    # Combine layers
+
+    chart = (
+        alt.layer(bars, no_data)
         .add_params(agency_sel, year_sel)
         .properties(
             width=width,
@@ -679,6 +752,8 @@ def rtpa_breakdown_chart(
 
 
 # RTPA funding composition
+
+
 def rtpa_funding_composition(
     df,
     rtpa,
@@ -699,20 +774,62 @@ def rtpa_funding_composition(
     agencies = sorted(d[agency_column].dropna().unique().tolist())
     years = sorted(d[year_column].dropna().unique().tolist())
 
+    if not agencies or not years:
+        empty_chart = (
+            alt.Chart(pd.DataFrame({"message": ["No data available"]}))
+            .mark_text(
+                text="No data available",
+                font=CHART_FONT,
+                fontSize=16,
+                color=NEUTRAL_COLORS["axis_title"],
+            )
+            .properties(
+                width=width,
+                height=height,
+                title=title or "Funding Composition by Selected Agency",
+            )
+        )
+        return empty_chart, None, None
+
     plot_df = d.groupby([year_column, agency_column], as_index=False, dropna=False)[
         component_columns
     ].sum()
+
+    # Create agency/year availability lookup
+    availability = plot_df[[year_column, agency_column] + component_columns].copy()
+
+    availability["has_data"] = (
+        availability[component_columns].fillna(0).ne(0).any(axis=1)
+    )
+
+    status_df = (
+        pd.MultiIndex.from_product(
+            [years, agencies], names=[year_column, agency_column]
+        )
+        .to_frame(index=False)
+        .merge(
+            availability[[year_column, agency_column, "has_data"]],
+            on=[year_column, agency_column],
+            how="left",
+        )
+    )
+
+    status_df["has_data"] = status_df["has_data"].fillna(False)
+
     plot_df = plot_df.melt(
         id_vars=[year_column, agency_column],
         var_name="component",
         value_name="amount",
     )
+
     plot_df["amount"] /= 1_000_000
 
     component_lookup = {
         col: funding_type for funding_type, cols in components.items() for col in cols
     }
+
     plot_df["funding_type"] = plot_df["component"].map(component_lookup)
+
     plot_df["component"] = (
         plot_df["component"]
         .str.replace(r"^(operating_|capital_)", "", regex=True)
@@ -720,12 +837,14 @@ def rtpa_funding_composition(
         .str.title()
     )
 
+    # Interactive selections
     agency_sel = alt.selection_point(
         name="Agency",
         fields=[agency_column],
         bind=alt.binding_select(options=agencies, name="Agency: "),
         value=[{agency_column: agencies[0]}],
     )
+
     year_sel = alt.selection_point(
         name="Year",
         fields=[year_column],
@@ -733,47 +852,67 @@ def rtpa_funding_composition(
         value=[{year_column: years[-1]}],
     )
 
-    chart = (
-        alt.Chart(plot_df)
-        .mark_bar(cornerRadius=2)
-        .encode(
-            x=alt.X(
-                "funding_type:N",
-                title=None,
-                sort=list(components.keys()),
-                axis=alt.Axis(labelAngle=0),
+    base = alt.Chart(plot_df).transform_filter(agency_sel).transform_filter(year_sel)
+
+    bars = base.mark_bar(cornerRadius=2).encode(
+        x=alt.X(
+            "funding_type:N",
+            title=None,
+            sort=list(components.keys()),
+            axis=alt.Axis(labelAngle=0),
+        ),
+        y=alt.Y(
+            "amount:Q",
+            stack="normalize" if normalize else "zero",
+            title="Share of Total" if normalize else "Amount ($M)",
+            axis=alt.Axis(
+                **{
+                    **ALT_AXIS_CONFIG,
+                    **ALT_GRID_CONFIG,
+                    "format": ".0%" if normalize else ",.1f",
+                }
             ),
-            y=alt.Y(
-                "amount:Q",
-                stack="normalize" if normalize else "zero",
-                title="Share of Total" if normalize else "Amount ($M)",
-                axis=alt.Axis(
-                    **{
-                        **ALT_AXIS_CONFIG,
-                        **ALT_GRID_CONFIG,
-                        "format": ".0%" if normalize else ",.1f",
-                    }
-                ),
+        ),
+        color=alt.Color(
+            "component:N",
+            title="Funding Source",
+            scale=alt.Scale(
+                domain=plot_df["component"].unique().tolist(),
+                range=PASTEL_COLORS,
             ),
-            color=alt.Color(
-                "component:N",
-                title="Funding Source",
-                scale=alt.Scale(
-                    domain=plot_df["component"].unique().tolist(),
-                    range=PASTEL_COLORS,
-                ),
-                legend=alt.Legend(orient="right", direction="vertical"),
-            ),
-            tooltip=[
-                alt.Tooltip(f"{year_column}:O", title="Year"),
-                alt.Tooltip(f"{agency_column}:N", title="Agency"),
-                alt.Tooltip("funding_type:N", title="Funding Type"),
-                alt.Tooltip("component:N", title="Funding Source"),
-                alt.Tooltip("amount:Q", title="Amount ($M)", format=",.1f"),
-            ],
-        )
+            legend=alt.Legend(orient="right", direction="vertical"),
+        ),
+        tooltip=[
+            alt.Tooltip(f"{year_column}:O", title="Year"),
+            alt.Tooltip(f"{agency_column}:N", title="Agency"),
+            alt.Tooltip("funding_type:N", title="Funding Type"),
+            alt.Tooltip("component:N", title="Funding Source"),
+            alt.Tooltip("amount:Q", title="Amount ($M)", format=",.1f"),
+        ],
+    )
+
+    # No data message
+    no_data = (
+        alt.Chart(status_df)
         .transform_filter(agency_sel)
         .transform_filter(year_sel)
+        .transform_filter("datum.has_data == false")
+        .mark_text(
+            text="No data available",
+            font=CHART_FONT,
+            fontSize=16,
+            color=NEUTRAL_COLORS["axis_title"],
+            align="center",
+            baseline="middle",
+        )
+        .encode(
+            x=alt.value(width / 2),
+            y=alt.value(height / 2),
+        )
+    )
+
+    chart = (
+        alt.layer(bars, no_data)
         .add_params(agency_sel, year_sel)
         .properties(
             width=width,
@@ -788,10 +927,13 @@ def rtpa_funding_composition(
             ),
         )
     )
+
     return chart, agency_sel, year_sel
 
 
 # Grouped Ranking Chart
+
+
 def create_grouped_ranking_chart(
     df,
     metrics,
@@ -804,11 +946,20 @@ def create_grouped_ranking_chart(
 ):
     years = sorted(df["year"].unique())
     modes = sorted(df["mode_full_name"].dropna().unique())
+
     pool = (
         df[df[filter_col] == filter_value]
         if filter_col and filter_value is not None
         else df
     )
+
+    # Keep only groups available after filtering
+    available_groups = pool[group_col].dropna().unique()
+    groups = [g for g in groups if g in available_groups]
+
+    if not groups:
+        raise ValueError("No matching groups found in filtered dataframe.")
+
     default_mode = pool["mode_full_name"].value_counts().idxmax()
 
     year_p = alt.param(
@@ -816,6 +967,7 @@ def create_grouped_ranking_chart(
         value=int(years[-1]),
         bind=alt.binding_select(options=[int(y) for y in years], name="Year:"),
     )
+
     mode_p = alt.param(
         name="mode_sel",
         value=default_mode,
@@ -835,6 +987,7 @@ def create_grouped_ranking_chart(
             "datum.year == year_sel",
             "datum.mode_full_name == mode_sel",
         ]
+
         if filter_col and filter_value is not None:
             filters.append(f"datum[{repr(filter_col)}] == {repr(filter_value)}")
 
@@ -895,19 +1048,33 @@ def create_grouped_ranking_chart(
         )
 
     rows = []
+
     for metric, title in metrics.items():
-        first = panel(groups[0], metric, colors[0])
-        others = alt.vconcat(
-            *[
-                panel(g, metric, colors[i % len(colors)])
-                for i, g in enumerate(groups[1:], start=1)
-            ],
-            spacing=5,
-        )
+        # Create panels only for available groups
+        panels = [
+            panel(g, metric, colors[i % len(colors)]) for i, g in enumerate(groups)
+        ]
+
+        # One group = single panel
+        # Multiple groups = side-by-side panels
+        if len(panels) == 1:
+            chart = panels[0].properties(
+                title=alt.Title(
+                    str(groups[0]),
+                    font=CHART_FONT,
+                    fontSize=14,
+                    fontWeight="bold",
+                    color=NEUTRAL_COLORS["axis_title"],
+                    anchor="start",
+                )
+            )
+        else:
+            chart = alt.hconcat(*panels, spacing=20).resolve_scale(
+                x="shared", y="independent"
+            )
+
         rows.append(
-            alt.hconcat(first, others, spacing=20)
-            .resolve_scale(x="shared", y="independent")
-            .properties(
+            chart.properties(
                 title=alt.Title(
                     text=alt.ExprRef(
                         expr=f"{repr(title + ' | ')} + mode_sel + ' | ' + year_sel"
@@ -1186,6 +1353,8 @@ def agency_opex_service_growth(
     height=320,
 ):
     growth_frames = []
+    combo_frames = []
+
     for col, (source, label) in metrics.items():
         d = dataframes[source]
         d = d.loc[d[rtpa_col] == rtpa].copy()
@@ -1196,11 +1365,14 @@ def agency_opex_service_growth(
             .sort_values([agency_col, mode_col, year_col])
         )
 
+        combo_frames.append(annual[[agency_col, mode_col, year_col]].drop_duplicates())
+
         annual["growth"] = (
             annual.groupby([agency_col, mode_col])[col].pct_change() * 100
         )
 
         annual["metric"] = label
+
         growth_frames.append(
             annual[[agency_col, mode_col, year_col, "metric", "growth"]]
         )
@@ -1208,43 +1380,113 @@ def agency_opex_service_growth(
     growth = pd.concat(growth_frames, ignore_index=True)
     growth = growth.dropna(subset=["growth"])
 
-    agencies = sorted(growth[agency_col].unique().tolist())
-    modes = sorted(growth[mode_col].unique().tolist())
-    years = sorted(growth[year_col].unique().tolist())
+    # Check available selections
+    if not combo_frames or all(frame.empty for frame in combo_frames):
+        return (
+            alt.Chart(pd.DataFrame({"message": ["No data available"]}))
+            .mark_text(
+                text="No data available",
+                font=CHART_FONT,
+                fontSize=16,
+                color=NEUTRAL_COLORS["axis_title"],
+            )
+            .properties(width=width, height=height)
+        )
 
+    combos = pd.concat(combo_frames, ignore_index=True).drop_duplicates()
+
+    agencies = sorted(combos[agency_col].dropna().unique().tolist())
+    modes = sorted(combos[mode_col].dropna().unique().tolist())
+    years = sorted(combos[year_col].dropna().unique().tolist())
+
+    if not agencies or not modes or not years:
+        return (
+            alt.Chart(pd.DataFrame({"message": ["No data available"]}))
+            .mark_text(
+                text="No data available",
+                font=CHART_FONT,
+                fontSize=16,
+                color=NEUTRAL_COLORS["axis_title"],
+            )
+            .properties(width=width, height=height)
+        )
+
+    # Create availability lookup
+    available_growth = (
+        growth.groupby([agency_col, mode_col, year_col])
+        .size()
+        .reset_index(name="count")
+    )
+
+    # Include every possible agency/mode/year combination
+    status_df = (
+        pd.MultiIndex.from_product(
+            [agencies, modes, years],
+            names=[agency_col, mode_col, year_col],
+        )
+        .to_frame(index=False)
+        .merge(
+            available_growth,
+            on=[agency_col, mode_col, year_col],
+            how="left",
+        )
+    )
+
+    status_df["has_data"] = status_df["count"].fillna(0).gt(0)
+
+    # Interactive selections
     agency_p = alt.param(
         name="agency_sel",
         value=agencies[0],
         bind=alt.binding_select(options=agencies, name="Agency: "),
     )
+
     mode_p = alt.param(
         name="mode_sel",
         value=modes[0],
         bind=alt.binding_select(options=modes, name="Mode: "),
     )
+
     year_p = alt.param(
         name="year_sel",
         value=int(years[-1]),
         bind=alt.binding_select(options=[int(y) for y in years], name="Year: "),
     )
 
-    metric_order = [label for source, label in metrics.values()]
+    # Metric ordering
+    metric_order = [label for col, (source, label) in metrics.items()]
+
     filter_expr = (
         f"datum[{repr(agency_col)}] == agency_sel && "
         f"datum[{repr(mode_col)}] == mode_sel && "
         f"datum[{repr(year_col)}] == year_sel"
     )
+
     base = alt.Chart(growth).transform_filter(filter_expr)
 
+    # Bar chart
     chart = (
-        base.mark_bar(cornerRadiusEnd=3, size=28, color=BRAND_COLORS["teal"])
+        base.mark_bar(
+            cornerRadiusEnd=3,
+            size=28,
+            color=BRAND_COLORS["teal"],
+        )
         .encode(
             x=alt.X(
                 "metric:N",
                 title=None,
                 sort=metric_order,
-                scale=alt.Scale(paddingInner=0.3, paddingOuter=0.15),
-                axis=alt.Axis(labelAngle=0, labelLimit=250, labelPadding=12),
+                scale=alt.Scale(
+                    domain=metric_order,
+                    paddingInner=0.3,
+                    paddingOuter=0.15,
+                ),
+                axis=alt.Axis(
+                    labelAngle=0,
+                    labelLimit=250,
+                    labelPadding=12,
+                    labelOverlap=False,
+                ),
             ),
             y=alt.Y(
                 "growth:Q",
@@ -1254,25 +1496,59 @@ def agency_opex_service_growth(
             ),
             tooltip=[
                 alt.Tooltip("metric:N", title="Measure"),
-                alt.Tooltip("growth:Q", title="YoY Change", format="+.1f"),
+                alt.Tooltip(
+                    "growth:Q",
+                    title="YoY Change",
+                    format="+.1f",
+                ),
             ],
         )
         .properties(width=width, height=height)
     )
 
+    # Value labels
     labels = (
         base.transform_calculate(label="format(datum.growth, '+.1f') + '%'")
         .mark_text(
-            **{**ALT_TEXT_CONFIG, "fontWeight": "bold", "color": BRAND_COLORS["navy"]},
+            **{
+                **ALT_TEXT_CONFIG,
+                "fontWeight": "bold",
+                "color": BRAND_COLORS["navy"],
+            },
             dy=alt.expr("datum.growth >= 0 ? -10 : 10"),
         )
         .encode(
-            x=alt.X("metric:N", sort=metric_order),
+            x=alt.X(
+                "metric:N",
+                sort=metric_order,
+                scale=alt.Scale(domain=metric_order),
+            ),
             y=alt.Y("growth:Q"),
             text=alt.Text("label:N"),
         )
     )
 
+    # No data message
+    no_data = (
+        alt.Chart(status_df)
+        .transform_filter(filter_expr)
+        .transform_filter("datum.has_data == false")
+        .mark_text(
+            text="No data available",
+            font=CHART_FONT,
+            fontSize=16,
+            color=NEUTRAL_COLORS["axis_title"],
+            align="center",
+            baseline="middle",
+        )
+        .encode(
+            x=alt.value(width / 2),
+            y=alt.value(height / 2),
+        )
+        .properties(width=width, height=height)
+    )
+
+    # Chart title
     title = (
         alt.Chart({"values": [{}]})
         .mark_text(
@@ -1290,10 +1566,14 @@ def agency_opex_service_growth(
         .properties(width=width, height=28)
     )
 
+    # Subtitle
     subtitle = (
         alt.Chart({"values": [{}]})
         .transform_calculate(
-            t="agency_sel + ' | ' + mode_sel + ' | ' + toString(year_sel - 1) + '–' + toString(year_sel)"
+            t=(
+                "agency_sel + ' | ' + mode_sel + ' | ' + "
+                "toString(year_sel - 1) + '–' + toString(year_sel)"
+            )
         )
         .mark_text(
             align="left",
@@ -1302,12 +1582,21 @@ def agency_opex_service_growth(
             fontWeight=500,
             color=NEUTRAL_COLORS["axis_label"],
         )
-        .encode(x=alt.value(0), y=alt.value(12), text="t:N")
+        .encode(
+            x=alt.value(0),
+            y=alt.value(12),
+            text="t:N",
+        )
         .properties(width=width, height=24)
     )
 
     return (
-        alt.vconcat(title, subtitle, alt.layer(chart, labels), spacing=5)
+        alt.vconcat(
+            title,
+            subtitle,
+            alt.layer(chart, labels, no_data),
+            spacing=5,
+        )
         .add_params(agency_p, mode_p, year_p)
         .configure_view(stroke=None)
         .configure_axis(

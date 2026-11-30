@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import gcsfs
 import geopandas as gpd
@@ -6,6 +7,8 @@ import numpy as np
 import pandas as pd
 import requests
 from _utils import GCS_FILE_PATH
+from calitp_portfolio.models import load_site
+from calitp_portfolio.mutations import generate_parts_flat
 
 filesystem = gcsfs.GCSFileSystem()
 
@@ -523,16 +526,19 @@ def load_processed_data_for_agency_report(
     funding_file="agency_report_funding.parquet",
     agency_mode_efficiency_file_opex="agency_mode_efficiency_data_opex.parquet",
     agency_mode_efficiency_file_capex="agency_mode_efficiency_data_capex.parquet",
+    **kwargs,
 ):
     folder = f"{GCS_FILE_PATH}agency_report/"
-    df_capex = pd.read_parquet(f"{folder}{capex_file}", filesystem=filesystem)
-    df_opex = pd.read_parquet(f"{folder}{opex_file}", filesystem=filesystem)
-    df_funding = pd.read_parquet(f"{folder}{funding_file}", filesystem=filesystem)
+    df_capex = pd.read_parquet(f"{folder}{capex_file}", filesystem=filesystem, **kwargs)
+    df_opex = pd.read_parquet(f"{folder}{opex_file}", filesystem=filesystem, **kwargs)
+    df_funding = pd.read_parquet(
+        f"{folder}{funding_file}", filesystem=filesystem, **kwargs
+    )
     df_agency_mode_efficiency_opex = pd.read_parquet(
-        f"{folder}{agency_mode_efficiency_file_opex}", filesystem=filesystem
+        f"{folder}{agency_mode_efficiency_file_opex}", filesystem=filesystem, **kwargs
     )
     df_agency_mode_efficiency_capex = pd.read_parquet(
-        f"{folder}{agency_mode_efficiency_file_capex}", filesystem=filesystem
+        f"{folder}{agency_mode_efficiency_file_capex}", filesystem=filesystem, **kwargs
     )
     return (
         df_capex,
@@ -652,6 +658,38 @@ def create_agency_report_data():
     )
 
 
+def generate_yaml(site_path: Path):
+    """
+    Do RTPAs show up consistently?
+    monthly / annual reports are different lists,
+        but not all RTPAs have pages.
+    """
+    site = load_site(site_path)
+
+    rtpa_list = (
+        pd.read_parquet(
+            f"{GCS_FILE_PATH}ntd_rtpa_crosswalk.parquet",
+            columns=["rtpa_name"],
+            filesystem=gcsfs.GCSFileSystem(),
+        )
+        .dropna(subset="rtpa_name")
+        .rtpa_name.unique()
+        .tolist()
+    )
+
+    site = generate_parts_flat(
+        site,
+        param_key="rtpa_name",
+        values=sorted(rtpa_list),
+    )
+
+    site.write_yaml(site_path)
+
+    print(f"yaml generated at {site_path}")
+
+    return
+
+
 # ---------------------------------------------------------------------
 # Export
 # ---------------------------------------------------------------------
@@ -681,3 +719,5 @@ if __name__ == "__main__":
         filesystem,
         folder="agency_report",
     )
+    # set directory as . not ./
+    generate_yaml(Path("./agency_report.yml"))
