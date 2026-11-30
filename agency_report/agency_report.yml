@@ -1,0 +1,97 @@
+title: Summary
+directory: .
+readme: ./README.md
+notebook: agency_report.ipynb
+
+parts:
+  - chapters:
+      - params:
+          rtpa_name: Alpine County Local Transportation Commission
+      - params:
+          rtpa_name: Amador County Transportation Commission
+      - params:
+          rtpa_name: Butte County Association of Governments
+      - params:
+          rtpa_name: Calaveras Council of Governments
+      - params:
+          rtpa_name: Colusa County Transportation Commission
+      - params:
+          rtpa_name: Council of San Benito County Governments
+      - params:
+          rtpa_name: Del Norte Local Transportation Commission
+      - params:
+          rtpa_name: El Dorado County Transportation Commission
+      - params:
+          rtpa_name: Fresno Council of Governments
+      - params:
+          rtpa_name: Glenn County Transportation Commission
+      - params:
+          rtpa_name: Humboldt County Association of Governments
+      - params:
+          rtpa_name: Inyo County Local Transportation Commission
+      - params:
+          rtpa_name: Kern Council of Governments
+      - params:
+          rtpa_name: Kings County Association of Governments
+      - params:
+          rtpa_name: Lake County/City Area Planning Council
+      - params:
+          rtpa_name: Lassen County Transportation Commission
+      - params:
+          rtpa_name: Madera County Transportation Commission
+      - params:
+          rtpa_name: Mariposa County Local Transportation Commission
+      - params:
+          rtpa_name: Mendocino Council of Governments
+      - params:
+          rtpa_name: Merced County Association of Governments
+      - params:
+          rtpa_name: Metropolitan Transportation Commission
+      - params:
+          rtpa_name: Modoc County Transportation Commission
+      - params:
+          rtpa_name: Nevada County Transportation Commission
+      - params:
+          rtpa_name: Placer County Transportation Planning Agency
+      - params:
+          rtpa_name: Plumas County Transportation Commission
+      - params:
+          rtpa_name: Sacramento Area Council of Governments
+      - params:
+          rtpa_name: San Diego Association of Governments
+      - params:
+          rtpa_name: San Joaquin Council of Governments
+      - params:
+          rtpa_name: San Luis Obispo Council of Governments
+      - params:
+          rtpa_name: Santa Barbara County Association of Governments
+      - params:
+          rtpa_name: Santa Cruz County Regional Transportation Commission
+      - params:
+          rtpa_name: Shasta Regional Transportation Agency
+      - params:
+          rtpa_name: Sierra County Transportation Commission
+      - params:
+          rtpa_name: Siskiyou County Local Transportation Commission
+      - params:
+          rtpa_name: Southern California Association of Governments
+      - params:
+          rtpa_name: Stanislaus Council of Governments
+      # - params:
+      #     rtpa_name: Tahoe Regional Planning Agency
+      - params:
+          rtpa_name: Tehama County Transportation Commission
+      - params:
+          rtpa_name: Transportation Agency for Monterey County
+      - params:
+          rtpa_name: Trinity County Transportation Commission
+      - params:
+          rtpa_name: Tulare County Association of Governments
+      - params:
+          rtpa_name: Tuolumne County Transportation Council
+      - params:
+          rtpa_name: Ventura County Transportation Commission
+
+deploy:
+  staging: gs://calitp-analysis-staging/ntd_agency_report
+  prod: gs://calitp-analysis/ntd_agency_report
