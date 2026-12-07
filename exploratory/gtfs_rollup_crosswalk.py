@@ -448,7 +448,6 @@ if __name__ == "__main__":
         monthly_with_bridge[
             [
                 "schedule_name",
-                "schedule_base64_url",
                 "NTD ID",
                 "schedule_gtfs_dataset_name",
                 "ntd_id_2022",
