@@ -500,6 +500,32 @@ def export_ntd_to_gtfs_crosswalk(
     print(f"Saved workbook to: {output_path}")
 
 
+def export_ntd_to_gtfs_crosswalk_parquet(
+    results: dict[str, pd.DataFrame],
+    output_path: str = f"{GCS_FILE_PATH}crosswalk_parquet_files/",
+) -> None:
+
+    file_mapping = {
+        "full_crosswalk": "full_crosswalk.parquet",
+        "one_to_one": "one_to_one.parquet",
+        "one_to_many": "one_to_many.parquet",
+        "many_to_one": "many_to_one.parquet",
+        "many_to_many": "many_to_many.parquet",
+        "missing_ntd_id": "missing_ntd_id.parquet",
+        "unmatched_provider_gtfs": "unmatched_provider_gtfs.parquet",
+        "unmatched_organizations": "unmatched_orgs.parquet",
+    }
+
+    for result_name, file_name in file_mapping.items():
+        results[result_name].to_parquet(
+            f"{output_path}{file_name}",
+            filesystem=filesystem,
+            index=False,
+        )
+
+    print(f"Saved parquet files to: {output_path}")
+
+
 if __name__ == "__main__":
     download_dim_gtfs_data()
     download_dim_provider_gtfs_data()
@@ -527,3 +553,5 @@ if __name__ == "__main__":
     )
 
     export_ntd_to_gtfs_crosswalk(results)
+    # Save individual Parquet files
+    export_ntd_to_gtfs_crosswalk_parquet(results)
